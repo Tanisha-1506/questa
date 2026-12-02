@@ -1,0 +1,136 @@
+<script type="text/javascript">
+        var gk_isXlsx = false;
+        var gk_xlsxFileLookup = {};
+        var gk_fileData = {};
+        function filledCell(cell) {
+          return cell !== '' && cell != null;
+        }
+        function loadFileData(filename) {
+        if (gk_isXlsx && gk_xlsxFileLookup[filename]) {
+            try {
+                var workbook = XLSX.read(gk_fileData[filename], { type: 'base64' });
+                var firstSheetName = workbook.SheetNames[0];
+                var worksheet = workbook.Sheets[firstSheetName];
+
+                // Convert sheet to JSON to filter blank rows
+                var jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1, blankrows: false, defval: '' });
+                // Filter out blank rows (rows where all cells are empty, null, or undefined)
+                var filteredData = jsonData.filter(row => row.some(filledCell));
+
+                // Heuristic to find the header row by ignoring rows with fewer filled cells than the next row
+                var headerRowIndex = filteredData.findIndex((row, index) =>
+                  row.filter(filledCell).length >= filteredData[index + 1]?.filter(filledCell).length
+                );
+                // Fallback
+                if (headerRowIndex === -1 || headerRowIndex > 25) {
+                  headerRowIndex = 0;
+                }
+
+                // Convert filtered JSON back to CSV
+                var csv = XLSX.utils.aoa_to_sheet(filteredData.slice(headerRowIndex)); // Create a new sheet from filtered array of arrays
+                csv = XLSX.utils.sheet_to_csv(csv, { header: 1 });
+                return csv;
+            } catch (e) {
+                console.error(e);
+                return "";
+            }
+        }
+        return gk_fileData[filename] || "";
+        }
+        </script><!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Questa - Document Q&A</title>
+  <script src="https://cdn.jsdelivr.net/npm/react@18/umd/react.development.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/react-dom@18/umd/react-dom.development.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/babel-standalone@7/babel.min.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+    function App() {
+      const [file, setFile] = React.useState(null);
+      const [question, setQuestion] = React.useState('');
+      const [answer, setAnswer] = React.useState('');
+      const [error, setError] = React.useState('');
+
+      const handleFileChange = (e) => {
+        setFile(e.target.files[0]);
+        setAnswer('');
+        setError('');
+      };
+
+      const handleSubmit = async (e) => {
+        e.preventDefault();
+        if (!file || !question) {
+          setError('Please upload a file and enter a question.');
+          return;
+        }
+
+        const formData = new FormData();
+        formData.append('file', file);
+        formData.append('question', question);
+
+        try {
+          const response = await fetch('http://localhost:5000/ask', {
+            method: 'POST',
+            body: formData,
+          });
+          const data = await response.json();
+          if (response.ok) {
+            setAnswer(data.answer || 'No relevant information found.');
+            setError('');
+          } else {
+            setError(data.error || 'Something went wrong.');
+          }
+        } catch (err) {
+          setError('Failed to connect to the server.');
+        }
+      };
+
+      return (
+        <div className="container mx-auto p-4 max-w-2xl">
+          <h1 className="text-3xl font-bold mb-4 text-center">Questa: Document Q&A</h1>
+          <div className="mb-4">
+            <label className="block text-lg font-medium mb-2">Upload Document (PDF):</label>
+            <input
+              type="file"
+              accept=".pdf"
+              onChange={handleFileChange}
+              className="w-full p-2 border rounded"
+            />
+          </div>
+          <div className="mb-4">
+            <label className="block text-lg font-medium mb-2">Ask a Question or Enter Keywords:</label>
+            <input
+              type="text"
+              value={question}
+              onChange={(e) => setQuestion(e.target.value)}
+              placeholder="e.g., What is the main topic?"
+              className="w-full p-2 border rounded"
+            />
+          </div>
+          <button
+            onClick={handleSubmit}
+            className="w-full bg-blue-500 text-white p-2 rounded hover:bg-blue-600"
+          >
+            Submit
+          </button>
+          {error && <p className="mt-4 text-red-500">{error}</p>}
+          {answer && (
+            <div className="mt-4 p-4 bg-gray-100 rounded">
+              <h2 className="text-xl font-semibold">Answer:</h2>
+              <p>{answer}</p>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    ReactDOM.render(<App />, document.getElementById('root'));
+  </script>
+</body>
+</html>
